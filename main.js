@@ -178,6 +178,27 @@ function windowBounds(d) {
   };
 }
 
+// Only moves when the display changed: see closeIsland for why the window
+// otherwise stays put.
+function placeWindow(d) {
+  const b = windowBounds(d);
+  const now = win.getBounds();
+  if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+}
+
+// The display the island is on got another resolution, scaling or place, or is
+// gone: a pinned island, a peek or the camera/mic notch on show goes back to the
+// top center (it stayed off-center until the next open).
+function followDisplay() {
+  sourceIds.clear();
+  if (!current || !win || win.isDestroyed()) return;
+  const find = (d) => d && (screen.getAllDisplays().find((x) => x.id === d.id) || screen.getPrimaryDisplay());
+  current = find(current);
+  peekDisplay = find(peekDisplay);
+  placeWindow(current);
+  if (isOpen || peek) sendCapture(current);
+}
+
 function shapeRect(d) {
   const b = d.bounds;
   return {
@@ -341,11 +362,7 @@ function openIsland(d, page = 0) {
   isOpen = true;
   leaveSince = 0;
   current = d;
-  // Only move when the display changed: see closeIsland for why the window
-  // otherwise stays put.
-  const b = windowBounds(d);
-  const now = win.getBounds();
-  if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+  placeWindow(d);
   win.setAlwaysOnTop(true, 'screen-saver'); // re-assert: other topmost windows may sit above us
   sendCapture(d);
   if (!win.isVisible()) win.showInactive(); // first open only
@@ -408,9 +425,7 @@ function showPeek(p) {
     const d = screen.getPrimaryDisplay();
     peekDisplay = d;
     current = d;
-    const b = windowBounds(d);
-    const now = win.getBounds();
-    if (b.x !== now.x || b.y !== now.y) win.setBounds(b);
+    placeWindow(d);
     win.setAlwaysOnTop(true, 'screen-saver');
     sendCapture(d);
     if (!win.isVisible()) win.showInactive();
@@ -1144,12 +1159,12 @@ app.whenReady().then(async () => {
   });
   nativeTheme.on('updated', refreshTheme);
   const displaysChanged = () => {
-    sourceIds.clear();
     if (isOpen) closeIsland();
+    followDisplay();
   };
   screen.on('display-removed', displaysChanged);
   screen.on('display-added', displaysChanged);
-  screen.on('display-metrics-changed', () => sourceIds.clear());
+  screen.on('display-metrics-changed', followDisplay);
 });
 
 app.on('window-all-closed', () => app.quit());
